@@ -222,7 +222,7 @@ LATE_FEE_STATUSES = [
     _row("lfs", "pending", "Pending", 10),
     _row("lfs", "scheduled", "Scheduled", 20),
     _row("lfs", "sent", "Sent", 30),
-    _row("lfs", "waived", "Waived", 40),
+    _row("lfs", "waived", "Late fee skipped", 40),
     _row("lfs", "extended", "Extended", 50),
 ]
 
