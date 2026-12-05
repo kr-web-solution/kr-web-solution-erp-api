@@ -120,20 +120,32 @@ async def _batched_client_metrics(db: AsyncSession, client_ids: list[str]) -> di
     for cid, cnt in inv_rows:
         metrics[cid]["invoices_count"] = int(cnt or 0)
 
-    # Match prior UI: sum total_paise for status sent/overdue (DB statuses).
-    out_rows = (
+    # Balance due = unpaid on active invoices (same rules as project money):
+    # total − amount_paid; paid with 0 amount_paid counts as fully paid;
+    # exclude cancelled/void and credit/debit/late-fee docs.
+    inv_money = (
         await db.execute(
-            select(Invoice.client_id, func.coalesce(func.sum(Invoice.total_paise), 0))
-            .where(
+            select(
+                Invoice.client_id,
+                Invoice.status,
+                Invoice.invoice_type,
+                Invoice.total_paise,
+                Invoice.amount_paid_paise,
+            ).where(
                 Invoice.client_id.in_(client_ids),
                 not_deleted(Invoice),
-                Invoice.status.in_(("sent", "overdue")),
+                Invoice.status.notin_(("cancelled", "void")),
+                Invoice.invoice_type.notin_(("credit_note", "debit_note", "late_fee")),
             )
-            .group_by(Invoice.client_id)
         )
     ).all()
-    for cid, total in out_rows:
-        metrics[cid]["outstanding_paise"] = int(total or 0)
+    for cid, status, _itype, total, amount_paid in inv_money:
+        total_i = int(total or 0)
+        paid_i = int(amount_paid or 0)
+        if (status or "") == "paid" and paid_i <= 0 and total_i > 0:
+            paid_i = total_i
+        paid_i = max(0, min(paid_i, total_i)) if total_i > 0 else max(0, paid_i)
+        metrics[cid]["outstanding_paise"] += max(total_i - paid_i, 0)
 
     return metrics
 
