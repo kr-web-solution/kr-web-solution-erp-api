@@ -425,7 +425,7 @@ def build_invoice_email(
     type_label = {
         "late_fee": "Late fee invoice",
         "maintenance": "Maintenance invoice",
-        "amc": "Maintenance invoice",
+        "amc": "Monthly maintenance (MIN) invoice",
         "hosting": "Hosting invoice",
         "services": "Services invoice",
         "licensing": "Licensing invoice",

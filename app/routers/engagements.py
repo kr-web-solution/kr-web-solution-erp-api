@@ -360,7 +360,7 @@ async def _ensure_project_internal(
             item.is_done = True
             item.done_at = datetime.now(timezone.utc)
 
-    # Attach AMC schedule configured earlier, or create from conversion payload
+    # Attach MIN schedule configured earlier, or create from conversion payload
     if eng.recurring_invoice_id:
         rec = eng.recurring_invoice
         if rec and not rec.project_id:
@@ -710,7 +710,7 @@ def _can_advance_from(eng: Engagement) -> Optional[str]:
     if stage == 4 and not eng.client_id and eng.engagement_kind != "amc_only":
         return "Link a client before advancing from contract"
     if stage == 4 and eng.engagement_kind == "amc_only" and not eng.client_id:
-        return "Link a client before advancing AMC-only engagement"
+        return "Link a client before advancing MIN-only engagement"
     if stage >= MAX_STAGE:
         return "Already at final stage — use maintenance close or complete"
     return None
@@ -822,7 +822,7 @@ async def jump_engagement(
 
     if eng.engagement_kind == "amc_only":
         if target not in (4, 11):
-            raise HTTPException(status_code=400, detail="AMC-only engagements may jump to stage 04 or 11 only")
+            raise HTTPException(status_code=400, detail="MIN-only engagements may jump to stage 04 or 11 only")
         if target == 11 and not eng.client_id:
             raise HTTPException(status_code=400, detail="Link a client before jumping to maintenance")
     else:
@@ -1084,7 +1084,7 @@ async def enable_maintenance(
 ):
     eng = await _load_engagement(db, engagement_id)
     if not eng.client_id:
-        raise HTTPException(status_code=400, detail="Link a client before enabling AMC")
+        raise HTTPException(status_code=400, detail="Link a client before enabling MIN")
 
     today = date.today()
     # Schedule first full month for next send_day (pro-rata runs on project complete)
@@ -1125,7 +1125,7 @@ async def enable_maintenance(
             day_of_month=payload.send_day,
             next_run_date=next_run,
             active=True,
-            notes=f"AMC from engagement {eng.id}",
+            notes=f"MIN from engagement {eng.id}",
         )
         db.add(rec)
         await db.flush()
@@ -1157,7 +1157,7 @@ async def pause_maintenance(
 ):
     eng = await _load_engagement(db, engagement_id)
     if not eng.recurring_invoice:
-        raise HTTPException(status_code=400, detail="No AMC schedule linked")
+        raise HTTPException(status_code=400, detail="No MIN schedule linked")
     eng.recurring_invoice.active = False
     if complete:
         eng.status = "completed"
@@ -1174,7 +1174,7 @@ async def resume_maintenance(
 ):
     eng = await _load_engagement(db, engagement_id)
     if not eng.recurring_invoice:
-        raise HTTPException(status_code=400, detail="No AMC schedule linked")
+        raise HTTPException(status_code=400, detail="No MIN schedule linked")
     eng.recurring_invoice.active = True
     eng.current_stage = 11
     eng.status = "maintenance"
@@ -1192,7 +1192,7 @@ async def update_maintenance(
 ):
     eng = await _load_engagement(db, engagement_id)
     if not eng.recurring_invoice:
-        raise HTTPException(status_code=400, detail="No AMC schedule linked")
+        raise HTTPException(status_code=400, detail="No MIN schedule linked")
     rec = eng.recurring_invoice
     data = payload.model_dump(exclude_unset=True)
     if "send_day" in data and data["send_day"] is not None:

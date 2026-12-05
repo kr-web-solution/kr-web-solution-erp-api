@@ -73,7 +73,8 @@ from ..services.client_project import (
     set_project_clients,
 )
 from ..services.project_visibility import client_is_on_project, projects_visible_to_client
-from ..models import Invoice
+from ..models import Invoice, InvoiceItem
+from ..services.project_money import AMC_TYPES, ledger_for
 from ..services.project_delivery import (
     checklist_progress,
     ensure_project_checklist,
@@ -114,6 +115,10 @@ def sanitize_project_for_role(
     role: str,
     *,
     invoiced_paise: Optional[int] = None,
+    paid_paise: Optional[int] = None,
+    outstanding_paise: Optional[int] = None,
+    outstanding_development_paise: Optional[int] = None,
+    outstanding_maintenance_paise: Optional[int] = None,
 ) -> ProjectResponse:
     # Build from scalar fields only — ORM `clients`/`workers` are not ProjectClientBrief/UserResponse
     linked = list(getattr(project, "clients", None) or [])
@@ -185,10 +190,19 @@ def sanitize_project_for_role(
     resp.balance_invoice_id = getattr(project, "balance_invoice_id", None)
     resp.go_live_at = getattr(project, "go_live_at", None)
     budget = int(getattr(project, "budget_paise", 0) or 0)
-    resp.balance_paise = max(budget - int(invoiced_paise or 0), 0)
     invoiced = int(invoiced_paise or 0)
+    paid = int(paid_paise or 0)
+    outstanding = int(outstanding_paise or 0)
+    outstanding_dev = int(outstanding_development_paise or 0)
+    outstanding_mnt = int(outstanding_maintenance_paise or 0)
+    # balance_paise / remaining_paise = still to raise development bills
+    resp.balance_paise = max(budget - invoiced, 0)
     resp.invoiced_paise = invoiced
     resp.remaining_paise = max(budget - invoiced, 0)
+    resp.paid_paise = paid
+    resp.outstanding_paise = outstanding
+    resp.outstanding_development_paise = outstanding_dev
+    resp.outstanding_maintenance_paise = outstanding_mnt
 
     # Maintenance billing status
     if getattr(project, "recurring_invoices", None) and len(project.recurring_invoices) > 0:
@@ -208,35 +222,197 @@ def sanitize_project_for_role(
         resp.balance_paise = None
         resp.invoiced_paise = None
         resp.remaining_paise = None
+        resp.paid_paise = None
+        resp.outstanding_paise = None
+        resp.outstanding_development_paise = None
+        resp.outstanding_maintenance_paise = None
         resp.maintenance_amount_paise = None
     return resp
 
 
-async def _project_invoiced_map(db: AsyncSession, project_ids: List[str]) -> dict:
-    """Sum ex-GST development subtots; exclude soft-deleted and cancelled/void (F-043)."""
+def _is_amc_kind(kind: Optional[str]) -> bool:
+    lk = (kind or "").strip().lower()
+    return lk in AMC_TYPES or lk in ("maintenance", "amc", "mnt")
+
+
+def _line_split(
+    line_amounts_by_kind: list[tuple[Optional[str], int]],
+) -> tuple[int, int]:
+    """Return (development_line_paise, maintenance_line_paise)."""
+    dev = 0
+    mnt = 0
+    for kind, amt in line_amounts_by_kind:
+        a = max(0, int(amt or 0))
+        if a <= 0:
+            continue
+        if _is_amc_kind(kind):
+            mnt += a
+        else:
+            dev += a
+    return dev, mnt
+
+
+def _dev_invoiced_from_invoice(
+    *,
+    ledger: str,
+    invoice_type: str,
+    subtotal: int,
+    line_amounts_by_kind: list[tuple[Optional[str], int]],
+) -> int:
+    """Development share that counts toward project budget / still-to-bill."""
+    led = (ledger or "").strip().lower() or ledger_for(invoice_type or "")
+    itype = (invoice_type or "").strip().lower()
+    if led == "maintenance" or itype in AMC_TYPES:
+        return 0
+    if led == "mixed" or itype == "mixed" or (
+        line_amounts_by_kind
+        and len({(k or "").strip().lower() for k, _ in line_amounts_by_kind if k}) > 1
+    ):
+        dev, _mnt = _line_split(line_amounts_by_kind)
+        return dev
+    return max(0, int(subtotal or 0))
+
+
+def _outstanding_split(
+    *,
+    ledger: str,
+    invoice_type: str,
+    outstanding: int,
+    subtotal: int,
+    line_amounts_by_kind: list[tuple[Optional[str], int]],
+) -> tuple[int, int]:
+    """Split unpaid amount into (development, maintenance)."""
+    if outstanding <= 0:
+        return 0, 0
+    led = (ledger or "").strip().lower() or ledger_for(invoice_type or "")
+    itype = (invoice_type or "").strip().lower()
+    if led == "maintenance" or itype in AMC_TYPES:
+        return 0, outstanding
+    if led == "development" and itype != "mixed":
+        return outstanding, 0
+
+    dev_lines, mnt_lines = _line_split(line_amounts_by_kind)
+    parts = dev_lines + mnt_lines
+    if parts <= 0:
+        # Fallback: mixed without line kinds → treat as development
+        if led == "mixed" or itype == "mixed":
+            return outstanding, 0
+        return outstanding, 0
+
+    # Allocate unpaid by line share of ex-GST subtotal (prefer lines sum; else invoice subtotal)
+    base = parts if parts > 0 else max(1, int(subtotal or 0))
+    dev_share = int(round(outstanding * (dev_lines / base))) if base else 0
+    dev_share = max(0, min(outstanding, dev_share))
+    mnt_share = outstanding - dev_share
+    return dev_share, mnt_share
+
+
+async def _project_money_map(db: AsyncSession, project_ids: List[str]) -> dict:
+    """Per-project money: development invoiced, paid received, balance due.
+
+    - invoiced: development share (ex-GST), including mixed-invoice line items
+    - paid / outstanding: across development + maintenance invoices (incl. GST totals)
+    - outstanding_development / outstanding_maintenance: unpaid split for UI hints
+    Excludes cancelled/void/deleted and credit/debit/late-fee docs.
+    """
+    empty = {
+        "invoiced": 0,
+        "paid": 0,
+        "outstanding": 0,
+        "outstanding_development": 0,
+        "outstanding_maintenance": 0,
+    }
     if not project_ids:
         return {}
     rows = (
         await db.execute(
-            select(Invoice.project_id, func.coalesce(func.sum(Invoice.subtotal_paise), 0))
-            .where(
+            select(
+                Invoice.id,
+                Invoice.project_id,
+                Invoice.ledger,
+                Invoice.status,
+                Invoice.invoice_type,
+                Invoice.subtotal_paise,
+                Invoice.total_paise,
+                Invoice.amount_paid_paise,
+            ).where(
                 Invoice.project_id.in_(project_ids),
-                Invoice.ledger == "development",
                 not_deleted(Invoice),
                 Invoice.status.notin_(["cancelled", "void"]),
+                Invoice.invoice_type.notin_(["credit_note", "debit_note", "late_fee"]),
             )
-            .group_by(Invoice.project_id)
         )
     ).all()
-    return {pid: int(total or 0) for pid, total in rows}
+    invoice_ids = [r[0] for r in rows]
+    lines_by_invoice: dict[str, list[tuple[Optional[str], int]]] = {iid: [] for iid in invoice_ids}
+    if invoice_ids:
+        line_rows = (
+            await db.execute(
+                select(
+                    InvoiceItem.invoice_id,
+                    InvoiceItem.line_kind,
+                    InvoiceItem.amount_paise,
+                ).where(
+                    InvoiceItem.invoice_id.in_(invoice_ids),
+                    not_deleted(InvoiceItem),
+                )
+            )
+        ).all()
+        for inv_id, kind, amt in line_rows:
+            lines_by_invoice.setdefault(inv_id, []).append((kind, int(amt or 0)))
+
+    out: dict = {pid: dict(empty) for pid in project_ids}
+    for inv_id, pid, ledger, status, itype, subtotal, total, amount_paid in rows:
+        if pid not in out:
+            out[pid] = dict(empty)
+        total_i = int(total or 0)
+        paid_i = int(amount_paid or 0)
+        if (status or "") == "paid" and paid_i <= 0 and total_i > 0:
+            paid_i = total_i
+        paid_i = max(0, min(paid_i, total_i)) if total_i > 0 else max(0, paid_i)
+        outstanding_i = max(total_i - paid_i, 0)
+        lines = lines_by_invoice.get(inv_id, [])
+        out[pid]["invoiced"] += _dev_invoiced_from_invoice(
+            ledger=ledger or "",
+            invoice_type=itype or "",
+            subtotal=int(subtotal or 0),
+            line_amounts_by_kind=lines,
+        )
+        out[pid]["paid"] += paid_i
+        out[pid]["outstanding"] += outstanding_i
+        d_share, m_share = _outstanding_split(
+            ledger=ledger or "",
+            invoice_type=itype or "",
+            outstanding=outstanding_i,
+            subtotal=int(subtotal or 0),
+            line_amounts_by_kind=lines,
+        )
+        out[pid]["outstanding_development"] += d_share
+        out[pid]["outstanding_maintenance"] += m_share
+    return out
 
 
 async def _sanitize_project(
     db: AsyncSession, project: Project, role: str
 ) -> ProjectResponse:
-    invoiced_map = await _project_invoiced_map(db, [project.id])
+    money = (await _project_money_map(db, [project.id])).get(
+        project.id,
+        {
+            "invoiced": 0,
+            "paid": 0,
+            "outstanding": 0,
+            "outstanding_development": 0,
+            "outstanding_maintenance": 0,
+        },
+    )
     return sanitize_project_for_role(
-        project, role, invoiced_paise=invoiced_map.get(project.id, 0)
+        project,
+        role,
+        invoiced_paise=money["invoiced"],
+        paid_paise=money["paid"],
+        outstanding_paise=money["outstanding"],
+        outstanding_development_paise=money["outstanding_development"],
+        outstanding_maintenance_paise=money["outstanding_maintenance"],
     )
 
 
@@ -308,10 +484,20 @@ async def list_projects(
 
     res = await db.execute(stmt)
     projects = res.scalars().all()
-    invoiced_map = await _project_invoiced_map(db, [p.id for p in projects])
+    money_map = await _project_money_map(db, [p.id for p in projects])
     return [
         sanitize_project_for_role(
-            p, current_user.role, invoiced_paise=invoiced_map.get(p.id, 0)
+            p,
+            current_user.role,
+            invoiced_paise=money_map.get(p.id, {}).get("invoiced", 0),
+            paid_paise=money_map.get(p.id, {}).get("paid", 0),
+            outstanding_paise=money_map.get(p.id, {}).get("outstanding", 0),
+            outstanding_development_paise=money_map.get(p.id, {}).get(
+                "outstanding_development", 0
+            ),
+            outstanding_maintenance_paise=money_map.get(p.id, {}).get(
+                "outstanding_maintenance", 0
+            ),
         )
         for p in projects
     ]
@@ -695,7 +881,7 @@ async def go_live_project(
     db: AsyncSession = Depends(get_db),
     _: User = Depends(require_founder_ceo),
 ):
-    """Idempotent Go Live: set go_live_at, create+email prorata AMC (inclusive of go-live day)."""
+    """Idempotent Go Live: set go_live_at, create+email prorata MIN (inclusive of go-live day)."""
     from ..services.scheduler import _dispatch_invoice_email
 
     project = await _load_project(db, project_id)
@@ -741,7 +927,7 @@ async def go_live_project(
         send_day = min(int(rec.send_day or 1), 28)
         inv, calc = await create_prorata_invoice(db, rec, go_live_date, commit=False)
     else:
-        # No AMC configured — still mark go-live
+        # No MIN configured — still mark go-live
         calc = None
 
     await db.commit()
@@ -1419,7 +1605,7 @@ async def advance_project_delivery(
         raise HTTPException(status_code=400, detail="Already at maintenance phase")
 
     if phase == HANDOVER_PHASE:
-        # Set warranty on linked engagement when leaving handover / closing without AMC
+        # Set warranty on linked engagement when leaving handover / closing without MIN
         if project.engagement_id:
             eng = (
                 await db.execute(select(Engagement).where(Engagement.id == project.engagement_id))
@@ -1428,7 +1614,7 @@ async def advance_project_delivery(
                 eng.warranty_ends_on = date.today() + timedelta(days=WARRANTY_DEFAULT_DAYS)
         if close_without_amc:
             if not is_privileged(current_user.role):
-                raise HTTPException(status_code=403, detail="Only founders can close without AMC")
+                raise HTTPException(status_code=403, detail="Only founders can close without MIN")
             project.delivery_phase = HANDOVER_PHASE
             if project.status != "completed":
                 await _apply_project_status_change(
@@ -1437,7 +1623,7 @@ async def advance_project_delivery(
                     new_status="completed",
                     current_user=current_user,
                     privileged=True,
-                    reason="Closed without AMC at handover",
+                    reason="Closed without MIN at handover",
                 )
             await sync_engagement_from_project(db, project)
             resp = _delivery_detail_from_project(project, current_user)

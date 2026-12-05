@@ -152,7 +152,7 @@ async def test_scheduler_skips_before_golive_and_bills_after_stub():
             tax_paise=36000,
             total_paise=236000,
             email_status="sent",
-            notes="Pro-rata AMC stub · 2026-08",
+            notes="Pro-rata MIN · 2026-08",
         )
         st.invoice_next_number += 1
         session.add(stub)

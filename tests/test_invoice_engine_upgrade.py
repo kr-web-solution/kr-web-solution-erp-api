@@ -82,7 +82,7 @@ def test_terms_resolver_priority():
     assert notes_terms[0].startswith("Custom note")
 
     settings = SimpleNamespace(
-        invoice_terms_by_type={"amc": ["Settings clause for AMC"]},
+        invoice_terms_by_type={"amc": ["Settings clause for MIN"]},
         payment_terms="Fallback payment terms",
     )
     from_settings = resolve_invoice_terms(
@@ -91,7 +91,7 @@ def test_terms_resolver_priority():
         settings=settings,
         status="sent",
     )
-    assert from_settings == ["Settings clause for AMC"]
+    assert from_settings == ["Settings clause for MIN"]
 
     defaults = resolve_invoice_terms(
         invoice_type="custom_dev",

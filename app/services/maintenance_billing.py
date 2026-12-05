@@ -1,4 +1,4 @@
-"""Pro-rata and monthly AMC invoice helpers (Go Live inclusive)."""
+"""Pro-rata and monthly MIN invoice helpers (Go Live inclusive)."""
 from __future__ import annotations
 
 import calendar
@@ -179,7 +179,7 @@ async def create_prorata_invoice(
         gst_enabled=gst_on,
         email_status="pending",
         email_retry_count=0,
-        notes=f"Pro-rata AMC stub · {calc.period_key}",
+        notes=f"Pro-rata MIN · {calc.period_key}",
     )
     db.add(new_inv)
     await db.flush()
@@ -211,7 +211,7 @@ async def upsert_project_maintenance(
     send_day: int = 1,
     due_after_days: int = 4,
 ) -> Optional[RecurringInvoice]:
-    """Create or update AMC schedule. Monthly runs only after go_live_at is set."""
+    """Create or update MIN schedule. Monthly runs only after go_live_at is set."""
     amount_paise = int(amount_paise or 0)
     if amount_paise <= 0:
         return None

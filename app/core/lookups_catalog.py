@@ -42,8 +42,8 @@ INVOICE_TYPES = [
     _row("itp", "hosting", "Hosting", 50, service_code="HST", default_ledger_code="development"),
     _row("itp", "services", "Services", 60, service_code="SVC", default_ledger_code="development"),
     _row("itp", "licensing", "Licensing", 70, service_code="LIC", default_ledger_code="development"),
-    _row("itp", "amc", "AMC", 80, service_code="MNT", default_ledger_code="maintenance"),
-    _row("itp", "maintenance", "Maintenance", 90, service_code="MNT", default_ledger_code="maintenance"),
+    _row("itp", "amc", "Monthly maintenance (MIN)", 80, service_code="MNT", default_ledger_code="maintenance"),
+    _row("itp", "maintenance", "Monthly maintenance (MIN)", 90, service_code="MNT", default_ledger_code="maintenance"),
     _row("itp", "late_fee", "Late fee", 100, service_code="SVC", default_ledger_code="development"),
     _row("itp", "credit_note", "Credit note", 110, service_code="CRN", default_ledger_code="development"),
     _row("itp", "mixed", "Mixed", 120, service_code="MIX", default_ledger_code="development"),
@@ -70,7 +70,7 @@ PROJECT_TYPES = [
     _row("ptp", "web_app", "Web application", 20),
     _row("ptp", "mobile_app", "Mobile app", 30),
     _row("ptp", "ecommerce", "E-commerce", 40),
-    _row("ptp", "amc", "AMC / retainer", 50),
+    _row("ptp", "amc", "Monthly maintenance (MIN)", 50),
     _row("ptp", "custom", "Custom", 60),
 ]
 
@@ -93,19 +93,19 @@ PIPELINE_STAGES = [
     _row("pps", "testing", "Testing & QA", 8, stage_number=8),
     _row("pps", "deployment", "Deployment", 9, stage_number=9),
     _row("pps", "training", "Training & Handover", 10, stage_number=10),
-    _row("pps", "maintenance", "Maintenance", 11, stage_number=11),
+    _row("pps", "maintenance", "MIN", 11, stage_number=11),
 ]
 
 ENGAGEMENT_KINDS = [
     _row("egk", "project", "Project", 10),
-    _row("egk", "amc_only", "AMC only", 20),
+    _row("egk", "amc_only", "MIN only", 20),
 ]
 
 ENGAGEMENT_STATUSES = [
     _row("egs", "active", "Active", 10),
     _row("egs", "on_hold", "On hold", 20),
     _row("egs", "lost", "Lost", 30),
-    _row("egs", "maintenance", "Maintenance", 40),
+    _row("egs", "maintenance", "MIN", 40),
     _row("egs", "completed", "Completed", 50),
 ]
 

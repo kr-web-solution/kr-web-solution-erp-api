@@ -315,8 +315,12 @@ class ProjectResponse(OrmBase):
     development_days: Optional[int] = None
     advance_paise: Optional[int] = None
     balance_paise: Optional[int] = None  # budget - advance (commercial split)
-    invoiced_paise: Optional[int] = None  # sum of project-invoice subtots (ex-GST)
-    remaining_paise: Optional[int] = None  # max(budget - invoiced, 0)
+    invoiced_paise: Optional[int] = None  # development invoices subtots (ex-GST)
+    remaining_paise: Optional[int] = None  # still to bill: max(budget - invoiced, 0)
+    paid_paise: Optional[int] = None  # money received on active project invoices
+    outstanding_paise: Optional[int] = None  # balance due: unpaid on active invoices (dev + MIN)
+    outstanding_development_paise: Optional[int] = None  # unpaid project / development share
+    outstanding_maintenance_paise: Optional[int] = None  # unpaid monthly maintenance (MIN) share
     advance_invoice_id: Optional[str] = None
     balance_invoice_id: Optional[str] = None
     go_live_at: Optional[date] = None

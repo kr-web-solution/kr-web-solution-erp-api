@@ -30,7 +30,7 @@ DEFAULT_TERMS_BY_TYPE: dict[str, list[str]] = {
     ],
     "amc": [
         "Maintenance coverage applies only during the agreed service period.",
-        "AMC covers only the services specified in the approved agreement.",
+        "Monthly maintenance (MIN) covers only the services specified in the approved agreement.",
         "New features, redesigns, and out-of-scope development are chargeable separately.",
         "Support response times are subject to the agreed service-level arrangement.",
         "Third-party hosting, domain renewal, and software licenses are excluded unless explicitly included.",

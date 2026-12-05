@@ -15,13 +15,13 @@ erDiagram
   clients ||--o{ users : "portal login"
   clients ||--o{ projects : has
   clients ||--o{ invoices : billed
-  clients ||--o{ recurring_invoices : AMC
+  clients ||--o{ recurring_invoices : MIN
   clients ||--o{ engagements : linked
 
   projects ||--o{ project_workers : assigns
   users ||--o{ project_workers : assigned
   projects ||--o{ invoices : "project_id"
-  projects ||--o{ recurring_invoices : AMC
+  projects ||--o{ recurring_invoices : MIN
   projects ||--o{ project_checklist_items : delivery
   projects ||--o{ project_features : extras
   projects }o--o| engagements : handoff
@@ -38,7 +38,7 @@ erDiagram
   engagements ||--o{ engagement_checklist_items : sales
   engagements ||--o{ engagement_documents : files
   engagements }o--o| invoices : "advance / final"
-  engagements }o--o| recurring_invoices : AMC plan
+  engagements }o--o| recurring_invoices : MIN plan
   engagements }o--o| users : owner
 
   users ||--o{ notes : author
@@ -122,7 +122,7 @@ Delivery projects + **confirmed commercial terms** (Stage 05).
 | `advance_paise` | `bigint` | confirmed advance (ex-GST) |
 | `advance_invoice_id` | FK → `invoices.id` SET NULL | circular FK (`use_alter`) |
 | `balance_invoice_id` | FK → `invoices.id` SET NULL | |
-| `go_live_at` | `date` null | starts AMC / prorata |
+| `go_live_at` | `date` null | starts MIN / prorata |
 | `status` | `varchar(20)` | `lead` \| `running` \| `on_hold` \| `stopped` \| `completed` |
 | `delivery_phase` | `int` | 5–11 |
 | `engagement_id` | FK → `engagements.id` SET NULL | pipeline handoff |
@@ -214,7 +214,7 @@ Line items.
 ---
 
 ### 10. `recurring_invoices`
-AMC / monthly maintenance schedules (run after `projects.go_live_at`).
+Monthly maintenance (MIN) schedules (run after `projects.go_live_at`).
 
 | Column | Type | Notes |
 |---|---|---|
@@ -356,7 +356,7 @@ Engagement (pipeline stages 01–05)
                     │
          Stage 05 Convert
                     ▼
-Project (confirmed budget / advance / days / AMC)
+Project (confirmed budget / advance / days / MIN)
   ├── advance_invoice_id  → Invoice (project, due +5 days)
   ├── balance_invoice_id  → Invoice (optional)
   ├── go_live_at          → prorata + RecurringInvoice monthly

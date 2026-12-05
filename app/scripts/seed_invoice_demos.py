@@ -99,7 +99,7 @@ DEMO_SPECS: List[Dict[str, Any]] = [
                 "kind": "custom_dev",
             },
             {
-                "description": "AMC support hours",
+                "description": "MIN support hours",
                 "qty": 10,
                 "rate": 1_200_00,
                 "unit": "Hours",
@@ -540,7 +540,7 @@ async def seed_invoice_demos_async() -> dict:
             )
             if spec.get("covers"):
                 inv.covers_from = date(today.year, today.month, 1)
-                # end of month-ish for AMC samples
+                # end of month-ish for MIN samples
                 inv.covers_to = date(today.year, 12, 31) if gst_on else date(
                     today.year, today.month, 28
                 )

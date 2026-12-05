@@ -234,7 +234,7 @@ PIPELINE_STAGES: List[StageDef] = [
     {
         "number": 14,
         "key": "maintenance",
-        "name": "Maintenance & Continuous Improvement",
+        "name": "MIN & Continuous Improvement",
         "client_label": "Ongoing support",
         "client_message": "Your product is live and under continuous maintenance and improvement.",
         "deliverable": "Maintained Product",
@@ -256,8 +256,8 @@ DELIVERY_STAGES = set(range(5, 15))  # 05–14
 WARRANTY_DEFAULT_DAYS = 90
 
 # Special delivery milestones
-HANDOVER_PHASE = 13  # Documentation & Handover — close without AMC allowed
-MAINTENANCE_PHASE = 14  # Maintenance & Continuous Improvement
+HANDOVER_PHASE = 13  # Documentation & Handover — close without MIN allowed
+MAINTENANCE_PHASE = 14  # MIN & Continuous Improvement
 
 
 def build_checklist_seed() -> List[tuple[int, str, str, int]]:
